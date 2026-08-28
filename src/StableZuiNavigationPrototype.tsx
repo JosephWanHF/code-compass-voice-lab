@@ -178,6 +178,12 @@ function childrenOf(scopeId: string, view: RelationView) {
   return items.filter((item) => item.parent === scopeId && (item.kind !== "boundary" || view === "pathway"));
 }
 
+function expansionThreshold(item: MapItem) {
+  if (item.kind === "repository") return 1.06;
+  if (item.kind === "region") return 1.35;
+  return 1.72;
+}
+
 function scopeTrail(scopeId: string) {
   const trail: MapItem[] = [];
   let candidate = items.find((item) => item.id === scopeId);
@@ -191,19 +197,16 @@ function scopeTrail(scopeId: string) {
 function PrototypeApp() {
   const [variant, setVariant] = useState<Variant>(variantFromUrl);
   const [view, setView] = useState<RelationView>("explanation");
-  const [scopeId, setScopeId] = useState("repo");
-  const [scopeOpen, setScopeOpen] = useState(false);
-  const [scopeOrigin, setScopeOrigin] = useState({ x: 50, y: 50 });
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [camera, setCamera] = useState<MapCamera>({ scale: 1, x: 0, y: 0 });
   const [selectedId, setSelectedId] = useState("repo");
   const [showUnresolved, setShowUnresolved] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
-  const scope = items.find((item) => item.id === scopeId) ?? items[0];
-  const trail = useMemo(() => scopeTrail(scope.id), [scope.id]);
   const activeVariant = variants.find((entry) => entry.id === variant) ?? variants[0];
   const dragStart = useRef<{ x: number; y: number; cameraX: number; cameraY: number } | null>(null);
+  const expandedLabels = useMemo(() => items.filter((item) => expandedIds.has(item.id)).map((item) => item.label), [expandedIds]);
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
@@ -234,51 +237,28 @@ function PrototypeApp() {
     window.history.replaceState({}, "", url);
   }
 
-  function enterScope(item: MapItem, source?: HTMLElement) {
-    const map = document.querySelector(".semantic-map")?.getBoundingClientRect();
-    const card = source?.getBoundingClientRect();
-    if (map && card) setScopeOrigin({ x: ((card.left + card.width / 2 - map.left) / map.width) * 100, y: ((card.top + card.height / 2 - map.top) / map.height) * 100 });
-    else setScopeOrigin({ x: 50, y: 50 });
-    setScopeId(item.id);
-    setScopeOpen(true);
+  function inspectItem(item: MapItem) {
     setSelectedId(item.id);
     setSourceOpen(false);
-    setInspectorOpen(false);
-  }
-
-  function leaveScope() {
-    const parent = scope.parent ? items.find((item) => item.id === scope.parent) : undefined;
-    if (parent) {
-      setScopeId(parent.id);
-      setSelectedId(parent.id);
-      setScopeOpen(true);
-    } else {
-      setScopeId("repo");
-      setSelectedId("repo");
-      setScopeOpen(false);
-    }
-    setInspectorOpen(false);
-    setSourceOpen(false);
-  }
-
-  function chooseItem(item: MapItem, source: HTMLElement) {
-    if (item.kind === "source" || item.kind === "boundary") {
-      setSelectedId(item.id);
-      setSourceOpen(false);
-      setInspectorOpen(true);
-      return;
-    }
-    enterScope(item, source);
+    setInspectorOpen(true);
   }
 
   function onCanvasWheel(event: WheelEvent<HTMLElement>) {
     event.preventDefault();
     const canvas = event.currentTarget.getBoundingClientRect();
     const pointer = { x: event.clientX - canvas.left, y: event.clientY - canvas.top };
+    const target = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
+    const nodeId = target?.closest<HTMLElement>("[data-node-id]")?.dataset.nodeId;
+    const node = items.find((item) => item.id === nodeId);
+    const nextScale = Math.min(3.2, Math.max(.55, camera.scale * Math.exp(-event.deltaY * .0015)));
+    if (event.deltaY < 0 && node && node.kind !== "source" && node.kind !== "boundary" && childrenOf(node.id, view).length > 0 && nextScale >= expansionThreshold(node)) {
+      setExpandedIds((current) => current.has(node.id) ? current : new Set([...current, node.id]));
+      setSelectedId(node.id);
+    }
     setCamera((current) => {
-      const nextScale = Math.min(3.2, Math.max(.55, current.scale * Math.exp(-event.deltaY * .0015)));
-      const factor = nextScale / current.scale;
-      return { scale: nextScale, x: pointer.x - (pointer.x - current.x) * factor, y: pointer.y - (pointer.y - current.y) * factor };
+      const scale = Math.min(3.2, Math.max(.55, current.scale * Math.exp(-event.deltaY * .0015)));
+      const factor = scale / current.scale;
+      return { scale, x: pointer.x - (pointer.x - current.x) * factor, y: pointer.y - (pointer.y - current.y) * factor };
     });
   }
 
@@ -296,8 +276,9 @@ function PrototypeApp() {
 
   function finishPan() { dragStart.current = null; }
   function resetCamera() { setCamera({ scale: 1, x: 0, y: 0 }); }
+  function resetMap() { setExpandedIds(new Set()); setSelectedId("repo"); setInspectorOpen(false); setSourceOpen(false); resetCamera(); }
 
-  const commonMap = <SemanticMap scope={scope} scopeOpen={scopeOpen} scopeOrigin={scopeOrigin} camera={camera} view={view} selectedId={selectedId} onChoose={chooseItem} onEnterRoot={() => enterScope(scope)} onLeaveScope={leaveScope} onWheel={onCanvasWheel} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={finishPan} />;
+  const commonMap = <SemanticMap expandedIds={expandedIds} camera={camera} view={view} selectedId={selectedId} onInspect={inspectItem} onWheel={onCanvasWheel} onPointerDown={startPan} onPointerMove={movePan} onPointerUp={finishPan} />;
 
   return <main className={`zui-prototype zui-${variant}`}>
     <header className="zui-topbar">
@@ -308,19 +289,20 @@ function PrototypeApp() {
     <section className="zui-controls" aria-label="Prototype controls">
       <div className="zui-reading-lens"><span>Relation lens</span>{(["source", "explanation", "pathway"] as RelationView[]).map((entry) => <button key={entry} type="button" className={view === entry ? "active" : ""} onClick={() => setView(entry)}>{entry === "source" ? "Source facts" : entry === "explanation" ? "System explanations" : "Data pathways"}</button>)}</div>
       <label className="zui-toggle"><input type="checkbox" checked={showUnresolved} onChange={(event) => setShowUnresolved(event.target.checked)} /> <span>Unresolved observations</span></label>
-      <div className="zui-scope-nav"><button type="button" onClick={scopeOpen ? leaveScope : () => enterScope(scope)}>{scopeOpen ? "← Back" : "Open workspace"}</button><button type="button" className="zui-center-view" onClick={resetCamera}>Center</button><span>{trail.map((item) => item.label).join(" / ")}</span></div>
+      <div className="zui-scope-nav"><button type="button" className="zui-center-view" onClick={resetCamera}>Center</button><button type="button" onClick={resetMap}>Reset map</button><span>Zoom over a card to reveal its direct contents · {expandedLabels.length ? `${expandedLabels.length} expanded` : "no cards expanded"}</span></div>
     </section>
 
     {variant === "ladder" && <section className="zui-layout ladder-layout"><div className="zui-map-panel">{commonMap}</div>{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} />}</section>}
-    {variant === "dossier" && <section className="zui-layout dossier-layout"><aside className="zui-region-rail"><span className="zui-overline">Semantic hierarchy</span>{items.filter((item) => item.kind === "region").map((item) => <button key={item.id} className={selectedId === item.id ? "selected" : ""} onClick={(event) => enterScope(item, event.currentTarget)}><b>{item.label}</b><small>{item.tag}</small></button>)}</aside><div className="zui-map-panel">{commonMap}</div>{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}</section>}
-    {variant === "constellation" && <section className="zui-layout constellation-layout">{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}<div className="zui-map-panel">{commonMap}</div><aside className="zui-orientation"><span className="zui-overline">Orientation</span><strong>{scopeOpen ? `${scope.label} expanded` : "Repository card"}</strong><p>Scroll to zoom toward the pointer and drag empty canvas to pan. Back changes scope; it never happens automatically.</p><button type="button" onClick={() => { setScopeId("repo"); setScopeOpen(false); setSelectedId("repo"); resetCamera(); }}>Reset view</button></aside></section>}
+    {variant === "dossier" && <section className="zui-layout dossier-layout"><aside className="zui-region-rail"><span className="zui-overline">Semantic hierarchy</span>{items.filter((item) => item.kind === "region").map((item) => <div key={item.id} className={selectedId === item.id ? "selected" : ""}><b>{item.label}</b><small>{item.tag}</small></div>)}</aside><div className="zui-map-panel">{commonMap}</div>{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}</section>}
+    {variant === "constellation" && <section className="zui-layout constellation-layout">{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}<div className="zui-map-panel">{commonMap}</div><aside className="zui-orientation"><span className="zui-overline">Orientation</span><strong>{expandedLabels.length ? `${expandedLabels.length} open areas` : "Repository card"}</strong><p>Zoom over a card to reveal its direct contents. Drag empty canvas to pan across every area that stays open.</p><button type="button" onClick={resetMap}>Reset map</button></aside></section>}
 
     {showUnresolved && <aside className="zui-unresolved-note"><span>Dotted unresolved note</span><strong>{view === "pathway" ? "Session resumption target" : "Dynamic import / callback target"}</strong><p>The source observes this construct, but the prototype does not invent an internal target.</p></aside>}
-    <output className="zui-state" aria-live="polite">State · {activeVariant.name} · {scopeOpen ? `${scope.label} expanded` : "repository card"} · {view} · selected: {selected.label}</output>
+    <output className="zui-state" aria-live="polite">State · {activeVariant.name} · camera {camera.scale.toFixed(2)}× · {expandedLabels.length} expanded · {view} · selected: {selected.label}</output>
     <PrototypeSwitcher active={activeVariant} onPrevious={() => cycleVariant(-1)} onNext={() => cycleVariant(1)} />
   </main>;
 }
 
+/* Superseded single-focus expansion prototype.
 type ScopeWire = { from: string; to: string; label: string };
 type RenderedWire = ScopeWire & { path: string; labelX: number; labelY: number };
 
@@ -396,6 +378,106 @@ function SemanticMap({ scope, scopeOpen, scopeOrigin, camera, view, selectedId, 
       </svg>
     </div>
     <p className="semantic-map-hint">Scroll to zoom at the pointer · drag empty canvas to pan · use Back to leave a workspace</p>
+  </section>;
+}
+
+*/
+
+type GraphWire = { from: string; to: string; label: string };
+type MeasuredGraphWire = GraphWire & { path: string; labelX: number; labelY: number };
+
+function visibleGraphItems(expandedIds: Set<string>, view: RelationView) {
+  const visible = new Map<string, MapItem>([["repo", items[0]]]);
+  const revealChildren = (parentId: string) => {
+    if (!expandedIds.has(parentId)) return;
+    childrenOf(parentId, view).forEach((child) => {
+      visible.set(child.id, child);
+      revealChildren(child.id);
+    });
+  };
+  revealChildren("repo");
+  return [...visible.values()];
+}
+
+function graphWires(visibleItems: MapItem[], expandedIds: Set<string>, view: RelationView): GraphWire[] {
+  const visibleIds = new Set(visibleItems.map((item) => item.id));
+  if (view === "source") return visibleItems
+    .filter((item) => item.parent && visibleIds.has(item.parent) && expandedIds.has(item.parent))
+    .map((item) => ({ from: item.parent!, to: item.id, label: "contains" }));
+  return relationSet(view)
+    .filter(([from, to]) => visibleIds.has(from) && visibleIds.has(to))
+    .map(([from, to, label]) => ({ from, to, label }));
+}
+
+function GlobalMapNode({ item, expandedIds, view, selectedId, onInspect }: { item: MapItem; expandedIds: Set<string>; view: RelationView; selectedId: string; onInspect: (item: MapItem) => void }) {
+  const isExpanded = expandedIds.has(item.id);
+  const children = isExpanded ? childrenOf(item.id, view) : [];
+  const isTerminal = item.kind === "source" || item.kind === "boundary";
+  const cardClass = classNames("semantic-card", "global-card", item.kind, selectedId === item.id && "selected", isExpanded && "expanded-card", view === "pathway" && item.kind === "boundary" && "boundary-active");
+  const cardContent = <><span>{item.tag}</span><strong>{item.label}</strong><small>{item.kind === "source" ? item.path : item.what}</small>{!isTerminal && !isExpanded && <em>Zoom in to reveal</em>}</>;
+  return <section className={classNames("global-node-shell", `node-${item.kind}`, isExpanded && "is-expanded", item.id === "repo" && "global-root-shell")}>
+    {isTerminal
+      ? <button type="button" data-node-id={item.id} className={cardClass} onClick={() => onInspect(item)}>{cardContent}</button>
+      : <article data-node-id={item.id} className={cardClass}>{cardContent}</article>}
+    {isExpanded && <div className={classNames("global-node-children", `global-child-count-${children.length}`)}>{children.map((child) => <GlobalMapNode key={child.id} item={child} expandedIds={expandedIds} view={view} selectedId={selectedId} onInspect={onInspect} />)}</div>}
+  </section>;
+}
+
+function SemanticMap({ expandedIds, camera, view, selectedId, onInspect, onWheel, onPointerDown, onPointerMove, onPointerUp }: {
+  expandedIds: Set<string>; camera: MapCamera; view: RelationView; selectedId: string; onInspect: (item: MapItem) => void; onWheel: (event: WheelEvent<HTMLElement>) => void; onPointerDown: (event: ReactPointerEvent<HTMLElement>) => void; onPointerMove: (event: ReactPointerEvent<HTMLElement>) => void; onPointerUp: () => void;
+}) {
+  const mapRef = useRef<HTMLElement | null>(null);
+  const worldRef = useRef<HTMLDivElement | null>(null);
+  const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
+  const [renderedWires, setRenderedWires] = useState<MeasuredGraphWire[]>([]);
+  const visibleItems = useMemo(() => visibleGraphItems(expandedIds, view), [expandedIds, view]);
+  const connections = useMemo(() => graphWires(visibleItems, expandedIds, view), [expandedIds, visibleItems, view]);
+
+  useLayoutEffect(() => {
+    const map = mapRef.current;
+    const world = worldRef.current;
+    if (!map || !world) return;
+    const update = () => {
+      const mapRect = map.getBoundingClientRect();
+      const worldRect = world.getBoundingClientRect();
+      setMapSize({ width: mapRect.width, height: mapRect.height });
+      const wires = connections.flatMap((connection) => {
+        const from = world.querySelector<HTMLElement>(`[data-node-id="${connection.from}"]`)?.getBoundingClientRect();
+        const to = world.querySelector<HTMLElement>(`[data-node-id="${connection.to}"]`)?.getBoundingClientRect();
+        if (!from || !to) return [];
+        const fromCenter = { x: from.left + from.width / 2, y: from.top + from.height / 2 };
+        const toCenter = { x: to.left + to.width / 2, y: to.top + to.height / 2 };
+        const dx = toCenter.x - fromCenter.x;
+        const dy = toCenter.y - fromCenter.y;
+        const vertical = Math.abs(dy) >= Math.abs(dx);
+        const start = vertical ? { x: fromCenter.x, y: dy >= 0 ? from.bottom : from.top } : { x: dx >= 0 ? from.right : from.left, y: fromCenter.y };
+        const end = vertical ? { x: toCenter.x, y: dy >= 0 ? to.top : to.bottom } : { x: dx >= 0 ? to.left : to.right, y: toCenter.y };
+        const localStart = { x: (start.x - worldRect.left) / camera.scale, y: (start.y - worldRect.top) / camera.scale };
+        const localEnd = { x: (end.x - worldRect.left) / camera.scale, y: (end.y - worldRect.top) / camera.scale };
+        const bend = vertical ? Math.max(28, Math.abs(localEnd.y - localStart.y) * .4) : Math.max(28, Math.abs(localEnd.x - localStart.x) * .4);
+        const path = vertical
+          ? `M ${localStart.x} ${localStart.y} C ${localStart.x} ${localStart.y + (dy >= 0 ? bend : -bend)} ${localEnd.x} ${localEnd.y - (dy >= 0 ? bend : -bend)} ${localEnd.x} ${localEnd.y}`
+          : `M ${localStart.x} ${localStart.y} C ${localStart.x + (dx >= 0 ? bend : -bend)} ${localStart.y} ${localEnd.x - (dx >= 0 ? bend : -bend)} ${localEnd.y} ${localEnd.x} ${localEnd.y}`;
+        return [{ ...connection, path, labelX: (localStart.x + localEnd.x) / 2, labelY: (localStart.y + localEnd.y) / 2 }];
+      });
+      setRenderedWires(wires);
+    };
+    const frame = requestAnimationFrame(update);
+    const transitionFrames = [window.setTimeout(update, 100), window.setTimeout(update, 340), window.setTimeout(update, 700)];
+    const observer = new ResizeObserver(update);
+    observer.observe(map);
+    return () => { cancelAnimationFrame(frame); transitionFrames.forEach(window.clearTimeout); observer.disconnect(); };
+  }, [camera, connections]);
+
+  return <section ref={mapRef} className="semantic-map scope-map persistent-map" onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} aria-label="Persistent expandable semantic map">
+    <div ref={worldRef} className="map-camera-world" style={{ transform: `translate(${camera.x}px, ${camera.y}px) scale(${camera.scale})` }}>
+      <GlobalMapNode item={items[0]} expandedIds={expandedIds} view={view} selectedId={selectedId} onInspect={onInspect} />
+      <svg className="semantic-wires measured-wires" viewBox={`0 0 ${mapSize.width} ${mapSize.height}`} preserveAspectRatio="none" aria-hidden="true">
+        <defs><marker id="pathway-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" /></marker></defs>
+        {renderedWires.map((wire) => <g key={`${wire.from}-${wire.to}-${wire.label}`} className={classNames("semantic-wire", view)} data-from={wire.from} data-to={wire.to}><path d={wire.path} markerEnd={view === "pathway" ? "url(#pathway-arrow)" : undefined} />{view !== "source" && <text x={wire.labelX} y={wire.labelY - 8}>{wire.label}</text>}</g>)}
+      </svg>
+    </div>
+    <p className="semantic-map-hint">Zoom over a card to reveal its direct contents · drag empty canvas to pan · expanded areas stay open</p>
   </section>;
 }
 
