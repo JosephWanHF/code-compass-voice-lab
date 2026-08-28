@@ -171,6 +171,41 @@ const pathwayRelations = [
   ["live-agent", "api", "external API boundary"]
 ] as const;
 
+type MapPoint = { x: number; y: number };
+
+const stagePositions: Record<ZoomStage, Record<string, MapPoint>> = {
+  0: { repo: { x: 50, y: 46 } },
+  1: {
+    repo: { x: 50, y: 21 },
+    interface: { x: 18, y: 62 },
+    analysis: { x: 50, y: 62 },
+    guide: { x: 82, y: 62 }
+  },
+  2: {
+    repo: { x: 50, y: 9 },
+    interface: { x: 18, y: 32 }, analysis: { x: 50, y: 32 }, guide: { x: 82, y: 32 },
+    canvas: { x: 10, y: 67 }, inspect: { x: 26, y: 67 },
+    import: { x: 42, y: 67 }, present: { x: 58, y: 67 },
+    voice: { x: 74, y: 67 }, action: { x: 90, y: 67 }
+  },
+  3: {
+    repo: { x: 50, y: 7 },
+    interface: { x: 18, y: 24 }, analysis: { x: 50, y: 24 }, guide: { x: 82, y: 24 },
+    canvas: { x: 10, y: 48 }, inspect: { x: 26, y: 48 },
+    import: { x: 42, y: 48 }, present: { x: 58, y: 48 },
+    voice: { x: 74, y: 48 }, action: { x: 90, y: 48 },
+    flow: { x: 10, y: 76 }, inspector: { x: 26, y: 76 },
+    github: { x: 42, y: 76 }, "repo-map": { x: 58, y: 76 },
+    "live-agent": { x: 74, y: 76 }, actions: { x: 90, y: 76 }, api: { x: 82, y: 84 }
+  }
+};
+
+const groupFrames = [
+  { id: "interface", label: "Map interaction surface", x: 3, width: 30 },
+  { id: "analysis", label: "Repository understanding", x: 35, width: 30 },
+  { id: "guide", label: "Live guide", x: 67, width: 30 }
+];
+
 function variantFromUrl(): Variant {
   const candidate = new URLSearchParams(window.location.search).get("variant");
   return candidate === "dossier" || candidate === "constellation" ? candidate : "ladder";
@@ -189,13 +224,20 @@ function relationSet(view: RelationView) {
   return view === "source" ? sourceRelations : view === "explanation" ? explanationRelations : pathwayRelations;
 }
 
+function nearestVisibleParent(id: string, visibleIds: Set<string>) {
+  let candidate = items.find((item) => item.id === id);
+  while (candidate && !visibleIds.has(candidate.id)) candidate = candidate.parent ? items.find((item) => item.id === candidate?.parent) : undefined;
+  return candidate?.id;
+}
+
 function PrototypeApp() {
   const [variant, setVariant] = useState<Variant>(variantFromUrl);
   const [view, setView] = useState<RelationView>("explanation");
   const [stage, setStage] = useState<ZoomStage>(1);
   const [selectedId, setSelectedId] = useState("analysis");
-  const [showUnresolved, setShowUnresolved] = useState(true);
+  const [showUnresolved, setShowUnresolved] = useState(false);
   const [sourceOpen, setSourceOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [pan, setPan] = useState({ x: 0, y: 0 });
   const dragStart = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const selected = items.find((item) => item.id === selectedId) ?? items[0];
@@ -232,6 +274,7 @@ function PrototypeApp() {
     setSelectedId(item.id);
     setStage(Math.max(stage, stageFor(item)) as ZoomStage);
     setSourceOpen(false);
+    setInspectorOpen(true);
   }
 
   function onCanvasWheel(event: WheelEvent<HTMLElement>) {
@@ -267,9 +310,9 @@ function PrototypeApp() {
       <div className="zui-stage-buttons">{stages.map((entry) => <button key={entry.id} className={stage === entry.id ? "active" : ""} onClick={() => setStage(entry.id)}><b>{entry.label}</b><small>{entry.hint}</small></button>)}</div>
     </section>
 
-    {variant === "ladder" && <section className="zui-layout ladder-layout"><div className="zui-map-panel">{commonMap}</div><Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} /></section>}
-    {variant === "dossier" && <section className="zui-layout dossier-layout"><aside className="zui-region-rail"><span className="zui-overline">Semantic hierarchy</span>{items.filter((item) => item.kind === "region").map((item) => <button key={item.id} className={selectedId === item.id ? "selected" : ""} onClick={() => selectItem(item)}><b>{item.label}</b><small>{item.tag}</small></button>)}</aside><div className="zui-map-panel">{commonMap}</div><Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} compact /></section>}
-    {variant === "constellation" && <section className="zui-layout constellation-layout"><Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} compact /><div className="zui-map-panel">{commonMap}</div><aside className="zui-orientation"><span className="zui-overline">Orientation</span><strong>{stages[stage].label}</strong><p>Drag empty space to pan. Scroll to reveal or condense the same map.</p><button type="button" onClick={() => { setPan({ x: 0, y: 0 }); setStage(1); }}>Reset view</button></aside></section>}
+    {variant === "ladder" && <section className="zui-layout ladder-layout"><div className="zui-map-panel">{commonMap}</div>{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} />}</section>}
+    {variant === "dossier" && <section className="zui-layout dossier-layout"><aside className="zui-region-rail"><span className="zui-overline">Semantic hierarchy</span>{items.filter((item) => item.kind === "region").map((item) => <button key={item.id} className={selectedId === item.id ? "selected" : ""} onClick={() => selectItem(item)}><b>{item.label}</b><small>{item.tag}</small></button>)}</aside><div className="zui-map-panel">{commonMap}</div>{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}</section>}
+    {variant === "constellation" && <section className="zui-layout constellation-layout">{inspectorOpen && <Inspector selected={selected} view={view} sourceOpen={sourceOpen} onOpenSource={() => setSourceOpen(true)} onCloseSource={() => setSourceOpen(false)} onClose={() => setInspectorOpen(false)} compact />}<div className="zui-map-panel">{commonMap}</div><aside className="zui-orientation"><span className="zui-overline">Orientation</span><strong>{stages[stage].label}</strong><p>Drag empty space to pan. Scroll to reveal or condense the same map.</p><button type="button" onClick={() => { setPan({ x: 0, y: 0 }); setStage(1); }}>Reset view</button></aside></section>}
 
     {showUnresolved && <aside className="zui-unresolved-note"><span>Dotted unresolved note</span><strong>{view === "pathway" ? "Session resumption target" : "Dynamic import / callback target"}</strong><p>The source observes this construct, but the prototype does not invent an internal target.</p></aside>}
     <output className="zui-state" aria-live="polite">State · {activeVariant.name} · {stages[stage].label} · {view} · selected: {selected.label}</output>
@@ -282,23 +325,52 @@ function SemanticMap({ items: visibleItems, selectedId, stage, view, pan, onSele
 }) {
   const relationItems = relationSet(view);
   const visibleIds = new Set(visibleItems.map((item) => item.id));
-  const scale = .82 + stage * .08;
+  const positions = stagePositions[stage];
+  const scale = .86 + stage * .045;
+  const collapsedRelations = new Map<string, [string, string, string]>();
+  relationItems.forEach(([from, to, label]) => {
+    const collapsedFrom = nearestVisibleParent(from, visibleIds);
+    const collapsedTo = nearestVisibleParent(to, visibleIds);
+    if (!collapsedFrom || !collapsedTo || collapsedFrom === collapsedTo || !positions[collapsedFrom] || !positions[collapsedTo]) return;
+    const key = `${collapsedFrom}-${collapsedTo}`;
+    if (!collapsedRelations.has(key)) collapsedRelations.set(key, [collapsedFrom, collapsedTo, label]);
+  });
+  const connectedRelations = [...collapsedRelations.values()];
   return <section className="semantic-map" onWheel={onWheel} onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp} aria-label="Stable semantic map">
-    <div className="semantic-map-world" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` }}>
+    <div className="semantic-map-world semantic-map-world-fixed" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` }}>
       <div className="semantic-boundary boundary-workspace"><span>Code Compass workspace</span></div>
-      {relationItems.filter(([from, to]) => visibleIds.has(from) && visibleIds.has(to)).map(([from, to, label], index) => <div key={`${from}-${to}-${label}`} className={classNames("prototype-relation", view)} style={{ "--edge": index } as React.CSSProperties}><span>{label}</span></div>)}
-      <div className="semantic-node-grid">
-        {visibleItems.map((item) => <button key={item.id} type="button" className={classNames("semantic-node", item.kind, selectedId === item.id && "selected", `stage-${stageFor(item)}`, view === "pathway" && item.kind === "boundary" && "boundary-active")} onClick={() => onSelect(item)}>
-          <span>{item.tag}</span><strong>{item.label}</strong>{stage >= 2 && <small>{item.what}</small>}
-        </button>)}
-      </div>
+      {stage >= 2 && groupFrames.map((group) => <div key={group.id} className="semantic-group-frame" style={{ left: `${group.x}%`, width: `${group.width}%` }}><span>{group.label}</span><small>{stage === 2 ? "Nested code clusters" : "Clusters and source evidence"}</small></div>)}
+      <svg className="semantic-wires" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+        <defs><marker id="pathway-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" /></marker></defs>
+        {connectedRelations.map(([from, to, label]) => {
+          const start = positions[from];
+          const end = positions[to];
+          const vertical = Math.abs(end.y - start.y) >= Math.abs(end.x - start.x);
+          const direction = vertical ? Math.sign(end.y - start.y || 1) : Math.sign(end.x - start.x || 1);
+          const startPort = vertical ? { x: start.x, y: start.y + direction * 5 } : { x: start.x + direction * 7.5, y: start.y };
+          const endPort = vertical ? { x: end.x, y: end.y - direction * 4.5 } : { x: end.x - direction * 7.5, y: end.y };
+          const midY = (startPort.y + endPort.y) / 2;
+          const curved = view === "explanation";
+          const path = curved
+            ? `M ${startPort.x * 10} ${startPort.y * 10} Q ${((startPort.x + endPort.x) / 2) * 10} ${(Math.max(startPort.y, endPort.y) + 9) * 10} ${endPort.x * 10} ${endPort.y * 10}`
+            : `M ${startPort.x * 10} ${startPort.y * 10} L ${startPort.x * 10} ${midY * 10} L ${endPort.x * 10} ${midY * 10} L ${endPort.x * 10} ${endPort.y * 10}`;
+          return <g key={`${from}-${to}-${label}`} className={classNames("semantic-wire", view)}><path d={path} markerEnd={view === "pathway" ? "url(#pathway-arrow)" : undefined} />{view !== "source" && <text x={((startPort.x + endPort.x) / 2) * 10} y={(curved ? Math.max(startPort.y, endPort.y) + 7 : midY - 2) * 10}>{label}</text>}</g>;
+        })}
+      </svg>
+      {visibleItems.filter((item) => positions[item.id]).map((item) => {
+        const point = positions[item.id];
+        return <button key={item.id} type="button" className={classNames("semantic-card", item.kind, selectedId === item.id && "selected", view === "pathway" && item.kind === "boundary" && "boundary-active")} style={{ left: `${point.x}%`, top: `${point.y}%` }} onClick={() => onSelect(item)}>
+          <span>{item.tag}</span><strong>{item.label}</strong>{stage >= 2 && <small>{item.kind === "source" ? item.path : item.what}</small>}
+        </button>;
+      })}
     </div>
     <p className="semantic-map-hint">Scroll to change semantic depth · drag empty space to pan · click a card to inspect it</p>
   </section>;
 }
 
-function Inspector({ selected, view, sourceOpen, onOpenSource, onCloseSource, compact = false }: { selected: MapItem; view: RelationView; sourceOpen: boolean; onOpenSource: () => void; onCloseSource: () => void; compact?: boolean }) {
+function Inspector({ selected, view, sourceOpen, onOpenSource, onCloseSource, onClose, compact = false }: { selected: MapItem; view: RelationView; sourceOpen: boolean; onOpenSource: () => void; onCloseSource: () => void; onClose: () => void; compact?: boolean }) {
   return <aside className={classNames("zui-inspector", compact && "compact")} aria-label="Selected map item inspector">
+    <button type="button" className="zui-inspector-close" onClick={onClose} aria-label="Close inspector">×</button>
     <span className="zui-overline">{view === "explanation" ? "AI explanation · grounded in cited source" : selected.tag}</span>
     <h2>{selected.label}</h2>
     <div><b>What</b><p>{selected.what}</p></div>
@@ -314,4 +386,6 @@ function PrototypeSwitcher({ active, onPrevious, onNext }: { active: typeof vari
   return <nav className="zui-prototype-switcher" aria-label="Prototype variation switcher"><button type="button" onClick={onPrevious} aria-label="Previous prototype variation">←</button><output><b>{active.short} · {active.name}</b><span>{active.question}</span></output><button type="button" onClick={onNext} aria-label="Next prototype variation">→</button></nav>;
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<PrototypeApp />);
+type PrototypeRootHost = Window & typeof globalThis & { __stableZuiPrototypeRoot?: ReturnType<typeof ReactDOM.createRoot> };
+const prototypeRootHost = window as PrototypeRootHost;
+(prototypeRootHost.__stableZuiPrototypeRoot ??= ReactDOM.createRoot(document.getElementById("root")!)).render(<PrototypeApp />);

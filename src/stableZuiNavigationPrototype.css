@@ -19,3 +19,258 @@ button, input { font: inherit; } button { cursor: pointer; }
 @keyframes zui-node-reveal { from { opacity: 0; transform: translateY(12px) scale(.94); } to { opacity: 1; transform: translateY(0) scale(1); } }
 @media (max-width: 1120px) { .zui-controls { grid-template-columns: 1fr max-content; }.zui-stage-buttons { grid-column: 1 / -1; justify-content: start; }.dossier-layout { grid-template-columns: 180px minmax(0, 1fr); }.dossier-layout .zui-inspector { grid-column: 1 / -1; }.constellation-layout { grid-template-columns: minmax(0, 1fr) 220px; }.constellation-layout .zui-inspector { grid-column: 1 / -1; order: 3; }.zui-orientation { grid-column: 2; }.zui-map-panel { min-height: 540px; } }
 @media (max-width: 720px) { .zui-prototype { padding: 16px 12px 96px; }.zui-topbar { align-items: start; }.zui-status { display: none; }.zui-controls, .ladder-layout, .dossier-layout, .constellation-layout { display: grid; grid-template-columns: 1fr; }.zui-reading-lens { overflow-x: auto; }.zui-reading-lens > span { display: none; }.zui-stage-buttons { display: grid; grid-template-columns: repeat(2, 1fr); }.zui-stage-buttons button { min-width: 0; }.zui-map-panel, .semantic-map { min-height: 500px; }.semantic-node-grid { inset: 12% 6%; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }.semantic-node.repository { grid-column: 1 / -1; }.zui-region-rail { grid-row: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); }.zui-region-rail .zui-overline { grid-column: 1 / -1; }.zui-orientation { grid-column: auto; }.zui-unresolved-note { display: none; }.zui-state { display: none; }.zui-prototype-switcher output { min-width: 185px; }.zui-prototype-switcher span { max-width: 175px; } }
+
+/* Iteration 2 — Variant A is a real full-screen map. Controls and inspection
+   float above it, while every visible node is positioned inside its semantic group. */
+.zui-prototype {
+  height: 100dvh;
+  min-height: 640px;
+  padding: 0;
+  overflow: hidden;
+}
+
+.zui-topbar {
+  position: fixed;
+  z-index: 30;
+  top: 16px;
+  left: 22px;
+  right: 22px;
+  width: auto;
+  margin: 0;
+  pointer-events: none;
+}
+.zui-topbar > * { pointer-events: auto; }
+.zui-topbar h1 { margin-top: 3px; font-size: 1.02rem; letter-spacing: -.035em; }
+.zui-status { padding: 7px 10px; font-size: .6rem; }
+
+.zui-controls {
+  position: fixed;
+  z-index: 30;
+  top: 76px;
+  left: 22px;
+  right: 22px;
+  width: auto;
+  margin: 0;
+  pointer-events: none;
+}
+.zui-controls > * { pointer-events: auto; }
+.zui-reading-lens, .zui-toggle, .zui-stage-buttons { filter: drop-shadow(0 8px 18px #000a); }
+
+.zui-layout,
+.ladder-layout,
+.dossier-layout,
+.constellation-layout {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+}
+.zui-map-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.semantic-map {
+  height: 100%;
+  min-height: 0;
+}
+.semantic-map-world-fixed { transform-origin: 50% 48%; }
+.semantic-boundary {
+  inset: .5% 2.5% 8%;
+  border-color: #686868;
+}
+.semantic-boundary span { display: none; }
+.semantic-map-hint {
+  z-index: 8;
+  right: 20px;
+  bottom: 61px;
+  padding: 5px 7px;
+  border: 1px solid #424242;
+  border-radius: 6px;
+  background: #090909de;
+}
+
+.semantic-group-frame {
+  position: absolute;
+  z-index: 1;
+  top: 18%;
+  height: 72%;
+  border: 1px dashed #737373;
+  border-radius: 15px;
+  background: #0c0c0c80;
+  pointer-events: none;
+}
+.semantic-group-frame > span,
+.semantic-group-frame > small {
+  position: absolute;
+  left: 11px;
+  padding: 2px 5px;
+  background: #090909;
+  color: #eee;
+  font-weight: 900;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+}
+.semantic-group-frame > span { top: -10px; font-size: .58rem; }
+.semantic-group-frame > small { top: 10px; color: #a6a6a6; font-size: .52rem; }
+
+.semantic-wires {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+.semantic-wire path {
+  fill: none;
+  stroke: #8b8b8b;
+  stroke-width: 2.5;
+  vector-effect: non-scaling-stroke;
+}
+.semantic-wire.explanation path { stroke-dasharray: 6 5; }
+.semantic-wire.pathway path { stroke: #f4f4f4; stroke-width: 3; }
+.semantic-wire marker path { fill: #f4f4f4; stroke: none; }
+.semantic-wire text {
+  fill: #ededed;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .02em;
+  paint-order: stroke;
+  stroke: #050505;
+  stroke-linejoin: round;
+  stroke-width: 7px;
+}
+
+.semantic-card {
+  position: absolute;
+  z-index: 3;
+  display: grid;
+  width: 132px;
+  min-height: 61px;
+  gap: 4px;
+  padding: 8px 9px;
+  overflow: hidden;
+  border: 1px solid #777;
+  border-radius: 9px;
+  background: #121212;
+  color: #fff;
+  box-shadow: 0 9px 18px #0009;
+  text-align: left;
+  transform: translate(-50%, -50%);
+  transition: transform .36s cubic-bezier(.22,.8,.2,1), background .2s ease, border-color .2s ease, opacity .25s ease;
+}
+.semantic-card:hover { border-color: #fff; transform: translate(-50%, calc(-50% - 3px)); }
+.semantic-card.selected { border: 2px solid #fff; background: #242424; box-shadow: 0 0 0 3px #ffffff22, 0 14px 27px #000d; }
+.semantic-card.repository { width: 190px; min-height: 70px; border: 2px solid #fff; background: #f8f8f8; color: #060606; }
+.semantic-card.region { width: 148px; border-style: dashed; background: #171717; }
+.semantic-card.cluster { width: 126px; }
+.semantic-card.source { width: 112px; min-height: 57px; border-color: #555; background: #0c0c0c; }
+.semantic-card.boundary { width: 144px; border-style: dashed; border-color: #d1d1d1; background: #191919; }
+.semantic-card span {
+  overflow: hidden;
+  color: #bfbfbf;
+  font-size: .51rem;
+  font-weight: 900;
+  letter-spacing: .09em;
+  line-height: 1.1;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.semantic-card.repository span { color: #363636; }
+.semantic-card strong {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: .73rem;
+  line-height: 1.1;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.semantic-card small {
+  display: -webkit-box;
+  overflow: hidden;
+  color: #d0d0d0;
+  font-size: .53rem;
+  line-height: 1.23;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.semantic-card.repository small { color: #272727; }
+
+.zui-inspector-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  width: 25px;
+  height: 25px;
+  padding: 0;
+  place-items: center;
+  border: 1px solid #646464;
+  border-radius: 50%;
+  background: #111;
+  color: #fff;
+  font-size: 1.15rem;
+  line-height: 1;
+}
+.zui-inspector-close:hover { border-color: #fff; background: #252525; }
+
+.zui-inspector {
+  position: fixed;
+  z-index: 20;
+  top: 142px;
+  right: 22px;
+  bottom: 74px;
+  width: min(304px, calc(100vw - 44px));
+  max-height: none;
+  overflow: auto;
+  padding: 15px;
+  background: #090909ed;
+  backdrop-filter: blur(12px);
+}
+.zui-dossier .zui-region-rail,
+.zui-constellation .zui-orientation {
+  position: fixed;
+  z-index: 20;
+  top: 142px;
+  left: 22px;
+  width: 196px;
+  max-height: calc(100dvh - 216px);
+  overflow: auto;
+  background: #090909ed;
+  backdrop-filter: blur(12px);
+}
+.zui-constellation .zui-inspector { left: 22px; right: auto; }
+.zui-constellation .zui-orientation { left: auto; right: 22px; }
+
+.zui-unresolved-note {
+  z-index: 19;
+  right: 344px;
+  bottom: 75px;
+  width: 235px;
+  padding: 10px;
+  background: #151515ed;
+  backdrop-filter: blur(10px);
+}
+.zui-state { z-index: 25; bottom: 17px; }
+.zui-prototype-switcher { z-index: 31; }
+
+@media (max-width: 900px) {
+  .zui-prototype { min-height: 0; }
+  .zui-topbar h1, .zui-status, .zui-toggle { display: none; }
+  .zui-controls { top: 15px; left: 12px; right: 12px; display: flex; align-items: start; flex-wrap: wrap; }
+  .zui-stage-buttons { order: 2; width: 100%; justify-content: start; overflow-x: auto; }
+  .zui-inspector { top: auto; right: 12px; bottom: 67px; width: min(300px, calc(100vw - 24px)); max-height: 43dvh; }
+  .semantic-boundary { inset: 17% 2% 8%; }
+  .semantic-group-frame { top: 17%; height: 72%; }
+  .zui-unresolved-note { display: none; }
+}
