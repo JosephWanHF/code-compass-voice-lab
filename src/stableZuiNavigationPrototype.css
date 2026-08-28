@@ -301,6 +301,7 @@ button, input { font: inherit; } button { cursor: pointer; }
   font-size: .68rem;
   font-weight: 900;
 }
+.zui-scope-nav .zui-center-view { background: #171717; color: #f5f5f5; }
 .zui-scope-nav span {
   overflow: hidden;
   padding: 0 9px;
@@ -312,8 +313,18 @@ button, input { font: inherit; } button { cursor: pointer; }
 }
 
 .scope-map {
-  cursor: default;
+  cursor: grab;
   isolation: isolate;
+  touch-action: none;
+}
+.scope-map:active { cursor: grabbing; }
+.map-camera-world {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 0;
+  will-change: transform;
 }
 .scope-map .semantic-card { z-index: 4; }
 .initial-repository {
@@ -421,7 +432,7 @@ button, input { font: inherit; } button { cursor: pointer; }
   font-weight: 700;
   transform: translateX(-50%);
 }
-.measured-wires { z-index: 3; }
+.measured-wires { z-index: 3; width: 100%; height: 100%; }
 .scope-map .semantic-wire path { stroke: #bdbdbd; stroke-width: 2.3; stroke-linecap: round; }
 .scope-map .semantic-wire.explanation path { stroke: #aaa; stroke-dasharray: 6 5; }
 .scope-map .semantic-wire.pathway path { stroke: #fff; stroke-width: 2.8; }
